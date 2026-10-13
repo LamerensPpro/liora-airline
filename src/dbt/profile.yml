@@ -1,0 +1,12 @@
+airline:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: pg_container
+      user: batch
+      password: ***REMOVED***
+      port: 5432
+      dbname: airline
+      schema: silver
+      threads: 1
