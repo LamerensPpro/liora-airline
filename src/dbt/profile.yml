@@ -5,7 +5,7 @@ airline:
       type: postgres
       host: pg_container
       user: batch
-      password: ***REMOVED***
+      password: "{{ env_var('DBT_PASSWORD') }}"
       port: 5432
       dbname: airline
       schema: silver
