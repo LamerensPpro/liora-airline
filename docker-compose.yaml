@@ -32,7 +32,7 @@ services:
   #              plus pratique et plus "Data Engineer"
   # ============================================================
   spark:
-    image: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/spark:latest
+    image: europe-west1-docker.pkg.dev/liora-airline/airline/spark:latest
     container_name: spark
     restart: unless-stopped
     volumes:
@@ -43,7 +43,7 @@ services:
   # Jupyter + PySpark  (Utilisé pour les tests)
   # ============================================================
   jupyter:
-    image: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/jupyter:latest
+    image: europe-west1-docker.pkg.dev/liora-airline/airline/jupyter:latest
     container_name: jupyter_pyspark
     restart: unless-stopped
     
@@ -199,7 +199,7 @@ services:
   # dbt
   # ============================================================
   dbt:
-    image: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/dbt:latest
+    image: europe-west1-docker.pkg.dev/liora-airline/airline/dbt:latest
     container_name: dbt
     
     environment:
@@ -248,7 +248,7 @@ services:
   # Fast API
   # ============================================================
   api:
-    image: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/api:latest
+    image: europe-west1-docker.pkg.dev/liora-airline/airline/api:latest
     container_name: airline_api
     ports:
       - "127.0.0.1:8000:8000"
@@ -273,7 +273,7 @@ services:
   # Frontend Streamlit
   # ============================================================
   frontend:
-    image: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/frontend:latest
+    image: europe-west1-docker.pkg.dev/liora-airline/airline/frontend:latest
     container_name: frontend
     ports:
       - "8501:8501"

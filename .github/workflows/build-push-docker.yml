@@ -16,6 +16,8 @@ on:
       - "src/spark/**"      # Les sources python utilisées dans le container spark
       - "src/dbt/**"        # Les DAG pour airflow
       - "!docker/collect/**"  # Le collecteur AirLabs a son propre workflow
+      - "src/airflow/**"    # Les DAG Airflow
+      - "docker-compose.yaml"
   pull_request:
     branches:
       - master
@@ -31,7 +33,7 @@ permissions:
   contents: read
 
 env:
-  REGISTRY: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline      # Emplacement où sont poussées les images
+  REGISTRY: europe-west1-docker.pkg.dev/liora-airline/airline      # Emplacement où sont poussées les images
 
 jobs:
   # ------------------------------------------------------------

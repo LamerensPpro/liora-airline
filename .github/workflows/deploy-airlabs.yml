@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - master
-      - change-docker-architecture   # à retirer après la fusion
     paths:
       - "src/airlabs_collect/**"
       - "docker/collect/**"
@@ -17,8 +16,8 @@ permissions:
 
 env:
   REGION: europe-west1
-  SERVICE: liora-airline-project-sep26-airlabs-collect
-  IMAGE: europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/airlabs-collect
+  SERVICE: airlabs-collect
+  IMAGE: europe-west1-docker.pkg.dev/liora-airline/airline/airlabs-collect
 
 jobs:
   # ------------------------------------------------------------
