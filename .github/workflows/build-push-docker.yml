@@ -225,20 +225,34 @@ jobs:
           && needs.changes.result == 'success'
           && needs.build-push.result != 'failure' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: deploy-vm
       cancel-in-progress: false
 
     steps:
-      - name: Configure SSH
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure SSH (via IAP)
         run: |
           mkdir -p ~/.ssh
-
           echo "${{ secrets.GCP_VM_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-
-          ssh-keyscan -H "${{ secrets.GCP_VM_HOST }}" >> ~/.ssh/known_hosts
-
+          cat >> ~/.ssh/config <<EOF
+          Host ${{ secrets.GCP_VM_HOST }}
+            ProxyCommand gcloud compute start-iap-tunnel %h 22 --listen-on-stdin --zone=europe-west1-c --project=liora-airline
+            StrictHostKeyChecking accept-new
+          EOF
+          
       - name: Create environment variables
         env:
           JUPYTER_PASSWORD_HERVE: ${{ secrets.JUPYTER_PASSWORD_HERVE }}
