@@ -11,7 +11,7 @@ from airflow.providers.standard.operators.bash import BashOperator
 with DAG(
     dag_id="train_models_weekly",
     start_date=datetime(2026, 11, 5),
-    schedule="0 10 * * 5",
+    schedule="40 8 * * 5",
     catchup=False,
     tags=["ml"],
 ) as dag:

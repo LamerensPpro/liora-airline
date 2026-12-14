@@ -7,7 +7,7 @@ from airflow.utils.trigger_rule import TriggerRule
 with DAG(
     dag_id="airline_pipeline",
     start_date=datetime(2026, 1, 1),
-    schedule="30 8,14 * * *",
+    schedule="20 8 * * *",
     catchup=False,
     tags=["airline", "spark", "dbt"],
 ) as dag:
