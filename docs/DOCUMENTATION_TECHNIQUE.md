@@ -2,7 +2,7 @@
 
 Projet Data Engineer DataScientest (promotion SEP26) : **prédiction du retard à l'arrivée des vols atterrissant à Paris** (CDG, ORY, BVA) à partir des horaires de vols AirLabs et de la météo Open-Meteo.
 
-> Document mis à jour à partir de l'état du dépôt au commit `2acb8dd` (la version précédente décrivait le commit `deab282`).
+> Document mis à jour en décembre 2026 après la migration du projet sur le compte GCP personnel de Pascal Lamerens (projet `liora-airline`). La version précédente décrivait l'infrastructure du projet de formation (commit `2acb8dd`).
 
 ---
 
@@ -37,9 +37,9 @@ Projet Data Engineer DataScientest (promotion SEP26) : **prédiction du retard �
 | Sources | [AirLabs API v9](https://airlabs.co) (horaires de vols, aéroports, compagnies) · [Open-Meteo](https://open-meteo.com) (archive météo horaire + prévisions) |
 | Stockage | Google Cloud Storage (fichiers bruts) · PostgreSQL 18 (data warehouse en couches raw / silver / gold / marts) |
 | Traitements | Spark (ingestion), dbt (transformations), scikit-learn / XGBoost (ML) |
-| Orchestration | Cloud Scheduler (collecte, démarrage / arrêt de la VM) · Airflow (ingestion, dbt, entraînement) |
+| Orchestration | Cloud Scheduler (collecte AirLabs) · horaire d'instance Compute Engine (démarrage / arrêt de la VM) · Airflow (ingestion, dbt, entraînement) |
 | Exposition | API FastAPI + interface Streamlit authentifiée par Google |
-| Hébergement | GCP : une VM Compute Engine (stack Docker Compose) + un service Cloud Run (collecteur), décrits en Terraform |
+| Hébergement | GCP : une VM Compute Engine (stack Docker Compose), accessible uniquement par tunnel IAP, + un service Cloud Run (collecteur) |
 
 ---
 
@@ -55,12 +55,12 @@ flowchart LR
 
     subgraph GCP[Google Cloud Platform]
         SCH[Cloud Scheduler] -->|HTTP| CR[Cloud Run<br/>airlabs-collect]
-        SCH -.start / stop.-> VM
+        POL[Horaire d'instance] -.start / stop.-> VM
         SM[(Secret Manager)]
-        GCS[(GCS bucket<br/>liora-airline-project)]
+        GCS[(GCS bucket<br/>liora-airline-data-pl)]
         AR[(Artifact Registry<br/>images Docker)]
 
-        subgraph VM[VM liora-airline-de-sep26 — Docker Compose]
+        subgraph VM[VM liora-vm — Docker Compose]
             AF[Airflow<br/>scheduler / api / dag-processor]
             SP[Spark]
             DBT[dbt]
@@ -158,27 +158,34 @@ Connecteurs Spark embarqués dans `/opt/spark-extra-jars/` : `gcs-connector-hado
 
 | Ressource | Valeur |
 |---|---|
-| Projet | `project-0845983d-30e1-47a7-a62` (n° `531392170598`) |
+| Projet | `liora-airline` (n° `797819907731`), sans organisation |
 | Région / zone | `europe-west1` / `europe-west1-c` |
-| VM | `liora-airline-de-sep26`, `e2-standard-2` (2 vCPU, 8 Go), Ops Agent installé |
-| Bucket GCS | `liora-airline-project` |
-| Artifact Registry | `europe-west1-docker.pkg.dev/project-0845983d-30e1-47a7-a62/airline/<service>` |
-| Cloud Run | `liora-airline-project-sep26-airlabs-collect` |
-| Secret Manager | `airlabs-api-keys`, `AIRLINEDB_PASSWORD`, `AIRLINEBUCKET_CREDENTIALS` |
+| VM | `liora-vm`, `e2-standard-2` (2 vCPU, 8 Go), Debian 12, disque `pd-balanced` 50 Go, swap 4 Go, tag réseau `liora-vm`, **pas d'IP fixe** |
+| Compte de service de la VM | `vm-airline` : `artifactregistry.reader`, `secretmanager.secretAccessor`, `logging.logWriter`, `monitoring.metricWriter` ; `storage.objectAdmin` sur le seul bucket |
+| Bucket GCS | `liora-airline-data-pl` |
+| Artifact Registry | `europe-west1-docker.pkg.dev/liora-airline/airline/<service>` |
+| Cloud Run | `airlabs-collect` |
+| Secret Manager | voir §13 |
+| Budget | 10 € / mois, alertes à 50 / 90 / 100 % |
 
-### Cloud Scheduler
+### Réseau et accès
 
-Les horaires sont exprimés en heure de Paris (`time_zone = Europe/Paris`) ; GCP gère le passage heure d'été / heure d'hiver.
+- **Tunnel IAP** (Identity-Aware Proxy) : la VM n'est joignable en SSH que depuis la plage Google `35.235.240.0/20` (règle `allow-ssh-iap`, port 22, tag `liora-vm`). Les règles par défaut `default-allow-ssh` et `default-allow-rdp` (ouvertes à `0.0.0.0/0`) ont été supprimées. Aucun port applicatif (8080, 8501, 8888) n'est ouvert sur Internet : les interfaces ne sont accessibles que par redirection de port dans le tunnel (§15).
+- **GitHub Actions** : Workload Identity Federation (pool `github`, fournisseur OIDC `github-provider`, limité au dépôt `LamerensPpro/liora-airline`) → compte de service `github-deployer` (`artifactregistry.writer`, `run.admin`, `iam.serviceAccountUser`, `iap.tunnelResourceAccessor`, `compute.viewer`).
+- **Dépôt sur la VM** : clé de déploiement GitHub en lecture seule (`liora-vm`), propre à la VM.
 
-| Job | Planification | Action |
+### Planification
+
+Les horaires Cloud Scheduler sont exprimés en heure de Paris (`time_zone = Europe/Paris`).
+
+| Élément | Planification | Action |
 |---|---|---|
-| `Collect-AirLabs` | `0 1,3,7,9,11,13,15,17,19,21,23 * * *` | Appel HTTP du Cloud Run de collecte |
-| `Start_VM` | `0 8 * * *` | Démarrage de la VM (API Compute Engine) |
-| `Stop_VM` | `0 21 * * *` | Arrêt de la VM (réduction des coûts) |
+| Collecte AirLabs (Cloud Scheduler) | toutes les 2 h, créneaux à adapter au quota des clés | Appel HTTP authentifié (OIDC) du Cloud Run ; `attemptDeadline` à aligner sur le timeout Cloud Run (300 s) |
+| Horaire d'instance de la VM | fenêtre courte quotidienne | Démarrage / arrêt de la VM (réduction des coûts) |
 
 ### Terraform
 
-Le dossier [infra/](../infra/README.md) décrit l'infrastructure **existante** : il a été exporté depuis GCP et les blocs `import {}` de `imports.tf` rattachent les ressources déjà créées. Il n'y a pas de backend distant : `terraform plan` sert à vérifier l'écart entre le code et GCP.
+Le dossier [infra/](../infra/README.md) décrit l'infrastructure **du projet de formation** (`project-0845983d-30e1-47a7-a62`), exportée depuis GCP avec des blocs `import {}`. Il n'a pas été appliqué au projet `liora-airline`, dont les ressources ont été créées avec `gcloud` : il sert de référence pour une future version en Infrastructure as Code.
 
 | Module | Contenu |
 |---|---|
@@ -205,6 +212,7 @@ Bucket :
 | `raw/airlabs/` | CSV fraîchement collectés (`schedule_<cdg|ory|bva>_<YYYYMMDDHH>.csv`) |
 | `raw/processed/airlabs/` | CSV déjà chargés en base (archivés par Spark) |
 | `raw/meteo/` | historique météo initial (scripts `src/data`) |
+| `backup/` | dumps PostgreSQL (`pg_dump -Fc`) ayant servi à la migration |
 
 ---
 
@@ -257,7 +265,7 @@ Code : [src/airlabs_collect/](../src/airlabs_collect/) — point d'entrée HTTP 
 1. **Sélection de la clé API** : lit la liste de clés (secret `AIRLABS_API_KEYS`, JSON `[{name, key}]`), appelle `/api/v9/ping` et retient la première clé encore valide (rotation des quotas gratuits : 1 000 requêtes par clé et par mois). Si aucune clé n'est disponible, le script lève une erreur explicite (`RuntimeError`).
 2. **Lecture de la configuration** [airports.json](../src/airlabs_collect/airports.json) : une entrée par aéroport d'arrivée (`url`, `params` avec `{API_KEY}`, `pattern` du nom de fichier).
 3. **Collecte paginée** (`offset`, `has_more`, 50 lignes par appel), 3 tentatives par page avec 10 s d'attente, 10 s entre les pages. Seuls les vols `landed` sont conservés.
-4. **Écriture CSV** (union des colonnes, structures imbriquées sérialisées en JSON) dans un fichier temporaire puis **upload** vers `gs://liora-airline-project/raw/airlabs/` (variable `BUCKET_PATH`). Aucun fichier n'est écrit si la collecte ne renvoie rien.
+4. **Écriture CSV** (union des colonnes, structures imbriquées sérialisées en JSON) dans un fichier temporaire puis **upload** vers `gs://liora-airline-data-pl/raw/airlabs/` (variable `BUCKET_PATH`). Aucun fichier n'est écrit si la collecte ne renvoie rien.
 
 La collecte a lieu toutes les 2 h car l'API ne renvoie les vols atterris que sur les 2 dernières heures. Le script peut aussi être lancé en CLI (`--api-keys-file`, `--airports`, `--dir`, `--bucket-path`, `--google-credentials`).
 
@@ -265,7 +273,7 @@ La collecte a lieu toutes les 2 h car l'API ne renvoie les vols atterris que sur
 
 Script : [load_airlabs_schedule_files.py](../src/spark/notebooks/ingestion/load_airlabs_schedule_files.py) — config : [config.json](../src/spark/notebooks/ingestion/config.json).
 
-1. Charge `config.json` puis les secrets `AIRLINEDB_PASSWORD` / `AIRLINEBUCKET_CREDENTIALS` depuis Secret Manager (`Config.get_secrets()`).
+1. Charge `config.json` puis le secret `AIRLINEDB_PASSWORD` depuis Secret Manager (`Config.get_secrets()`). L'accès au bucket utilise l'identité du compte de service de la VM (aucune clé JSON).
 2. Lit tous les CSV de `raw/airlabs/` (`gs://…`), ajoute la colonne `source_file`.
 3. Nettoyage : lignes vides, filtre `landed`, colonnes clés non nulles, typage (timestamps, entiers), dédoublonnage sur `(airline_icao, flight_number, dep_iata, dep_time, arr_iata)`.
 4. Écrit dans une table de staging unique `temp.staging_airlabs_schedule_<uuid>` (JDBC).
@@ -371,9 +379,9 @@ DAGs dans [src/airflow/dags/](../src/airflow/dags/), montés en volume (déploy�
 | `train_models_weekly` | `0 10 * * 5` (vendredi) | `run_train_models` (Spark) : entraînement RandomForest + XGBoost |
 | `test` | manuel | `sleep 5 && echo hello` (vérification de l'installation) |
 
-Hors Airflow, Cloud Scheduler déclenche la collecte AirLabs et le démarrage / l'arrêt de la VM (voir §5).
+Hors Airflow, Cloud Scheduler déclenche la collecte AirLabs et un horaire d'instance démarre et arrête la VM (voir §5).
 
-Authentification Airflow : `SimpleAuthManager`, utilisateurs `herve` et `pascal` (admin), mots de passe dans `docker/airflow/passwords.json` (généré sur la VM par la CI depuis le secret `AIRFLOW_PASSWORDS`).
+Authentification Airflow : `SimpleAuthManager`, utilisateur `pascal` (admin), mots de passe dans `docker/airflow/passwords.json` (généré sur la VM par la CI depuis le secret `AIRFLOW_PASSWORDS`).
 
 ---
 
@@ -426,7 +434,7 @@ Le répertoire `/home/airline/workspace/spark` est monté à la fois dans `spark
 
 ## 11. API FastAPI
 
-Code : [src/api/](../src/api/). Documentation interactive : `http://localhost:8000/docs` (via tunnel SSH sur la VM).
+Code : [src/api/](../src/api/). Documentation interactive : `http://localhost:8000/docs` (via le tunnel IAP, §15).
 
 **Authentification** : toutes les routes exigent l'en-tête `X-API-Key` (comparaison à temps constant, `secrets.compare_digest`). Valeur : variable `API_KEY` (secret `FASTAPI_KEY`).
 
@@ -479,7 +487,7 @@ Scripts de [docker/postgres/init/](../docker/postgres/init/), exécutés **uniqu
 |---|---|
 | `admin` | super-utilisateur (`POSTGRES_USER`) |
 | `batch` | compte technique Spark / dbt / API |
-| `herve`, `pascal` | comptes nominatifs des développeurs |
+| `pascal` | compte nominatif du développeur |
 | `airflow` | propriétaire de la base `airflow` |
 | `airline_rw` | rôle groupe (lecture/écriture `raw`, `silver`, `gold`) attribué à tous ; privilèges par défaut sur les futurs objets ; droits sur `marts` accordés par les `post_hook` dbt |
 
@@ -487,16 +495,16 @@ Scripts de [docker/postgres/init/](../docker/postgres/init/), exécutés **uniqu
 
 | Où | Secrets |
 |---|---|
-| GitHub Actions | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `GCP_VM_HOST`, `GCP_VM_USER`, `GCP_VM_SSH_KEY`, `PG_ADMIN_PASSWORD`, `DBT_BATCH_PASSWORD`, `HERVE_PASSWORD`, `PASCAL_PASSWORD`, `AIRFLOW_PASSWORD`, `AIRFLOW_DB_CONN`, `AIRFLOW_JWT_SECRET`, `AIRFLOW_PASSWORDS`, `JUPYTER_PASSWORD_HERVE`, `JUPYTER_PASSWORD_PASCAL`, `FASTAPI_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `COOKIE_SECRET` |
-| GCP Secret Manager | `airlabs-api-keys` (Cloud Run), `AIRLINEDB_PASSWORD`, `AIRLINEBUCKET_CREDENTIALS` (jobs Spark) |
+| GitHub Actions | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `GCP_VM_HOST` (nom de la VM, résolu par le tunnel IAP), `GCP_VM_USER`, `GCP_VM_SSH_KEY`, `PG_ADMIN_PASSWORD`, `DBT_BATCH_PASSWORD`, `PASCAL_PASSWORD`, `AIRFLOW_PASSWORD`, `AIRFLOW_DB_CONN`, `AIRFLOW_JWT_SECRET`, `AIRFLOW_PASSWORDS`, `JUPYTER_PASSWORD_PASCAL`, `FASTAPI_KEY`, `COOKIE_SECRET` (+ `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` à créer) |
+| GCP Secret Manager | **Référence** des valeurs (relisibles), copiées vers GitHub avec la CLI `gh` : `airlabs-api-keys` (Cloud Run), `AIRLINEDB_PASSWORD` (jobs Spark, rôle `batch`), `PG_ADMIN_PASSWORD`, `PASCAL_PASSWORD`, `AIRFLOW_PASSWORD`, `AIRFLOW_JWT_SECRET`, `FASTAPI_KEY`, `COOKIE_SECRET`, `JUPYTER_PASSWORD_PASCAL`, `VM_SSH_KEY` |
 | VM | `/home/airline/repos/.env` et `docker/airflow/passwords.json`, **réécrits à chaque déploiement** par la CI |
 
 **Accès à GCP** :
 - depuis GitHub Actions (Artifact Registry, Cloud Run) : **Workload Identity Federation**, avec un jeton OIDC temporaire, sans clé de compte de service ;
 - depuis la VM et le Cloud Run (Secret Manager, bucket) : identité du service, sans clé ;
-- déploiement sur la VM : clé privée SSH (`GCP_VM_SSH_KEY`) stockée dans GitHub Secrets.
+- déploiement sur la VM : SSH à travers le **tunnel IAP** (`gcloud compute start-iap-tunnel` en `ProxyCommand`, avec l'identité Workload Identity), clé SSH dédiée au déploiement (`GCP_VM_SSH_KEY`), distincte des clés personnelles.
 
-**Autres bonnes pratiques en place** : `.dockerignore` excluant `.env` / `passwords.json` / `.git`, PostgreSQL / API / Portainer / UI Spark liés à `127.0.0.1` (accès distant par tunnel SSH), CORS de l'API fermé par défaut, `.gitattributes` forçant les fins de ligne LF pour les scripts shell, fichiers d'état Terraform exclus de Git.
+**Autres bonnes pratiques en place** : `.dockerignore` excluant `.env` / `passwords.json` / `.git`, PostgreSQL / API / Portainer / UI Spark liés à `127.0.0.1`, aucun port applicatif ouvert dans le pare-feu, SSH limité au tunnel IAP, comptes de service à privilèges minimaux (pas de rôle Éditeur), CORS de l'API fermé par défaut, `.gitattributes` forçant les fins de ligne LF pour les scripts shell, fichiers d'état Terraform exclus de Git.
 
 ---
 
@@ -505,7 +513,7 @@ Scripts de [docker/postgres/init/](../docker/postgres/init/), exécutés **uniqu
 ### 14.1 `build-push-docker.yml` — stack de la VM
 
 Déclenchement :
-- **push sur `master`** (chemins `docker/**` hors `docker/collect`, `src/api/**`, `src/frontend/**`, `src/spark/**`, `src/dbt/**`) : chaîne complète ;
+- **push sur `master`** (chemins `docker/**` hors `docker/collect`, `src/api/**`, `src/frontend/**`, `src/spark/**`, `src/dbt/**`, `src/airflow/**`, `docker-compose.yaml`) : chaîne complète ; un commit contenant `[skip ci]` ne déclenche rien ;
 - **Pull Request vers `master`** (chemins `src/**` hors `src/airlabs_collect`) : tests uniquement ;
 - manuel (`workflow_dispatch`).
 
@@ -514,7 +522,7 @@ flowchart LR
     T[test<br/>flake8 + pytest spark] --> B
     TA[test-api<br/>pytest api] --> B
     C[changes<br/>dorny/paths-filter] --> B[build-push<br/>matrice des services modifiés]
-    B --> D[deploy<br/>SSH VM]
+    B --> D[deploy<br/>SSH via tunnel IAP]
     T --> D
     TA --> D
     C --> D
@@ -525,7 +533,7 @@ flowchart LR
 2. **test-api** : Python 3.12 (pandas 3 exige ≥ 3.11), `pytest api/tests`.
 3. **changes** : détermine quels services (`api`, `frontend`, `jupyter`, `spark`, `dbt`) ont changé (Dockerfile ou sources) ; tous en déclenchement manuel.
 4. **build-push** (pas sur les PR) : build Buildx (cache GHA par service), push des tags `:<sha>` et `:latest` dans Artifact Registry.
-5. **deploy** (pas sur les PR, sérialisé via `concurrency: deploy-vm`) : écrit `.env` et `passwords.json` sur la VM par SSH, `git sparse-checkout` + checkout de la branche, `docker compose pull` puis `up -d`, nettoyage des images.
+5. **deploy** (pas sur les PR, sérialisé via `concurrency: deploy-vm`) : s'authentifie à GCP (Workload Identity), configure SSH à travers le tunnel IAP, écrit `.env` et `passwords.json` sur la VM par SSH, `git sparse-checkout` + checkout de la branche, `docker compose pull` puis `up -d`, nettoyage des images.
 6. **smoke tests** : état `running` des conteneurs, santé HTTP (FastAPI `/docs`, Streamlit `/_stcore/health`, JupyterHub `/hub/health`, Airflow `/api/v2/monitor/health`, Portainer), `pg_isready`, présence des jars et scripts Spark, `dbt debug` lancé depuis Airflow, erreurs d'import des DAGs (informatif).
 
 > Un workflow par service aurait été plus simple ; le workflow intégré a été choisi pour explorer les possibilités de GitHub Actions (matrice, détection de changements, dépendances entre jobs).
@@ -586,18 +594,37 @@ terraform validate
 terraform plan -input=false -lock=false   # lecture seule : compare le code à GCP
 ```
 
+### Démarrer et arrêter la VM
+
+```bash
+gcloud compute instances start liora-vm --zone=europe-west1-c
+gcloud compute instances stop  liora-vm --zone=europe-west1-c
+```
+
+### Se connecter à la VM
+
+```bash
+gcloud compute ssh liora-vm --zone=europe-west1-c --tunnel-through-iap
+```
+
 ### Accès aux interfaces
 
-| Interface | URL |
-|---|---|
-| Streamlit | `http://<vm>:8501` |
-| Airflow | `http://<vm>:8080` |
-| JupyterHub | `http://<vm>:8888` |
-| FastAPI (Swagger) | `ssh -L 8000:127.0.0.1:8000 <user>@<vm>` puis `http://localhost:8000/docs` |
-| PostgreSQL | `ssh -L 5432:127.0.0.1:5432 <user>@<vm>` puis `localhost:5432` |
-| Portainer | `ssh -L 9443:127.0.0.1:9443 <user>@<vm>` puis `https://localhost:9443` |
+Toutes les interfaces passent par une redirection de port dans le tunnel IAP. Sous PowerShell, utiliser `--ssh-flag` (PowerShell intercepte `--`) ; la fenêtre ouverte doit rester active :
 
-La VM est éteinte entre 21 h et 8 h (heure de Paris).
+```bash
+gcloud compute ssh liora-vm --zone=europe-west1-c --tunnel-through-iap --ssh-flag="-L 8080:localhost:8080" --ssh-flag="-L 8501:localhost:8501" --ssh-flag="-L 8000:localhost:8000" --ssh-flag="-N"
+```
+
+| Interface | URL | Port à rediriger |
+|---|---|---|
+| Airflow | `http://localhost:8080` | 8080 |
+| Streamlit | `http://localhost:8501` | 8501 |
+| FastAPI (Swagger) | `http://localhost:8000/docs` | 8000 |
+| JupyterHub | `http://localhost:8888` | 8888 |
+| PostgreSQL | `localhost:5432` | 5432 |
+| Portainer | `https://localhost:9443` | 9443 |
+
+Mots de passe : `gcloud secrets versions access latest --secret=<NOM>` (ex. `PASCAL_PASSWORD` pour Airflow, `FASTAPI_KEY` pour l'API).
 
 ---
 
@@ -623,7 +650,14 @@ pytest airlabs_collect/tests
 
 ## 17. Points d'attention et dette technique
 
-### Corrigé depuis la version précédente de ce document
+### Migration vers le projet `liora-airline` (décembre 2026)
+
+- Infrastructure recréée sur un compte GCP personnel : bucket, registre, secrets, Workload Identity Federation, VM.
+- Déploiement par tunnel IAP, sans IP fixe ni port SSH ouvert sur Internet ; comptes de service dédiés à privilèges minimaux.
+- Données reprises par `pg_dump` / `pg_restore` de la base d'origine et copie du bucket.
+- Compte `herve` retiré (PostgreSQL, Airflow, JupyterHub, secrets) ; secret `AIRLINEBUCKET_CREDENTIALS` supprimé (inutilisé).
+
+### Corrigé dans la version précédente de ce document
 
 - `/stats` remplacé par `/stats/hour|airline|airport`, qui lisent les marts.
 - `/flights` : codes HTTP explicites, recherche `ILIKE` corrigée, jour de la semaine aligné sur `EXTRACT(DOW)` (dimanche = 0), compagnie optionnelle.
@@ -656,9 +690,10 @@ pytest airlabs_collect/tests
 
 - `ALLOW_DEV_BYPASS_GOOGLE_AUTH` vaut `true` par défaut ([frontend/config.py](../src/frontend/config.py)) : le bouton « Mode Démo Dev » permet d'entrer sans compte Google si la variable n'est pas définie à `false` en production.
 - `redirect_uri` Streamlit codé en dur sur `http://localhost:8501`.
-- Airflow (8080), JupyterHub (8888) et Streamlit (8501) sont publiés sur toutes les interfaces : la protection repose sur les règles de pare-feu GCP.
+- Airflow (8080), JupyterHub (8888) et Streamlit (8501) sont publiés sur toutes les interfaces de la VM ; aucune règle de pare-feu ne les ouvre, l'accès se fait uniquement par le tunnel IAP.
 - `.env` et `passwords.json` écrits en `chmod 666` sur la VM.
-- Le déploiement utilise une clé SSH longue durée ; piste : `gcloud compute ssh --tunnel-through-iap` avec l'identité Workload Identity, pour supprimer la clé et fermer le port 22.
+- Le déploiement passe par le tunnel IAP mais utilise encore une clé SSH longue durée ; piste : OS Login pour supprimer la clé.
+- Le dépôt d'origine contenait un fichier d'identifiants OpenSky (`docs/data/open-sky-network_credentials.json`) : supprimé de la branche, encore présent dans l'historique Git → à purger avant de rendre le dépôt public.
 
 ### Code mort / à nettoyer
 
