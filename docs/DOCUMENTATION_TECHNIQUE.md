@@ -176,12 +176,12 @@ Connecteurs Spark embarqués dans `/opt/spark-extra-jars/` : `gcs-connector-hado
 
 ### Planification
 
-Les horaires Cloud Scheduler sont exprimés en heure de Paris (`time_zone = Europe/Paris`).
+Les horaires Cloud Scheduler sont exprimés en heure de Paris (`time_zone = Europe/Paris`) ; l'horaire de la VM et les DAG Airflow sont en UTC.
 
 | Élément | Planification | Action |
 |---|---|---|
 | Collecte AirLabs (Cloud Scheduler) | toutes les 2 h, créneaux à adapter au quota des clés | Appel HTTP authentifié (OIDC) du Cloud Run ; `attemptDeadline` à aligner sur le timeout Cloud Run (300 s) |
-| Horaire d'instance de la VM | fenêtre courte quotidienne | Démarrage / arrêt de la VM (réduction des coûts) |
+| Horaire d'instance `liora-vm-window` (UTC) | démarrage `45 7 * * *`, arrêt `30 9 * * *` | Démarrage / arrêt quotidien de la VM (≈ 1h45 par jour). Exécuté par l'agent de service Compute (`compute.instanceAdmin.v1`). La VM s'arrête à 09:30 UTC même en cours d'utilisation. |
 
 ### Terraform
 
@@ -374,12 +374,12 @@ DAGs dans [src/airflow/dags/](../src/airflow/dags/), montés en volume (déploy�
 
 | DAG | Planification | Tâches |
 |---|---|---|
-| `ingest_airlabs_schedule` | `30 8,14,20 * * *` | `run_airlabs_ingestion` (Spark) → `run_meteo_collect` (Spark) |
-| `airline_pipeline` | `30 8,14 * * *` | `dbt_seed` → `dbt_run` → `dbt_test` → `dbt_docs` (les étapes suivantes tournent même en cas d'échec : `ALL_DONE`) |
-| `train_models_weekly` | `0 10 * * 5` (vendredi) | `run_train_models` (Spark) : entraînement RandomForest + XGBoost |
+| `ingest_airlabs_schedule` | `5 8 * * *` | `run_airlabs_ingestion` (Spark) → `run_meteo_collect` (Spark) |
+| `airline_pipeline` | `20 8 * * *` | `dbt_seed` → `dbt_run` → `dbt_test` → `dbt_docs` (les étapes suivantes tournent même en cas d'échec : `ALL_DONE`) ; durée ≈ 14 min |
+| `train_models_weekly` | `40 8 * * 5` (vendredi) | `run_train_models` (Spark) : entraînement RandomForest + XGBoost ; durée ≈ 13 min |
 | `test` | manuel | `sleep 5 && echo hello` (vérification de l'installation) |
 
-Hors Airflow, Cloud Scheduler déclenche la collecte AirLabs et un horaire d'instance démarre et arrête la VM (voir §5).
+Les trois DAG sont regroupés dans la fenêtre d'allumage de la VM (07:45–09:30 UTC, horaire d'instance `liora-vm-window`, §5), en UTC comme elle : ingestion à 08:05, dbt à 08:20, entraînement le vendredi à 08:40. Hors Airflow, Cloud Scheduler déclenche la collecte AirLabs.
 
 Authentification Airflow : `SimpleAuthManager`, utilisateur `pascal` (admin), mots de passe dans `docker/airflow/passwords.json` (généré sur la VM par la CI depuis le secret `AIRFLOW_PASSWORDS`).
 
@@ -681,9 +681,8 @@ pytest airlabs_collect/tests
 
 ### Orchestration
 
-- `airline_pipeline` (dbt) et `ingest_airlabs_schedule` partent tous deux à 08:30 et 14:30 UTC sans dépendance : dbt peut transformer des données pas encore chargées. Piste : décaler dbt ou le déclencher via un `Asset` / `TriggerDagRunOperator` à la fin de l'ingestion.
-- L'exécution de 20:30 UTC de `ingest_airlabs_schedule` tombe après l'arrêt de la VM (21 h heure de Paris, soit 20 h UTC en hiver et 19 h UTC en été) : elle ne s'exécute pas. Les fichiers sont rattrapés à 08:30, donc sans perte de données.
-- `train_models_weekly` n'attend pas la fin de dbt : il repose sur le décalage horaire (vendredi 10 h, après le dbt de 8 h 30).
+- Les DAG s'enchaînent par décalage horaire (08:05 → 08:20 → 08:40), sans dépendance explicite : une ingestion ou un dbt anormalement long pourrait chevaucher l'étape suivante. Piste : `Asset` ou `TriggerDagRunOperator` en fin de DAG.
+- Une seule ingestion par jour : les fichiers AirLabs s'accumulent dans le bucket entre deux fenêtres et sont chargés en une fois (chargement idempotent).
 - Le job `Collect-AirLabs` ne tourne pas à 5 h (heure de Paris) : il y a un trou de 4 h dans la nuit, alors que l'API ne renvoie que les 2 dernières heures.
 
 ### Sécurité
