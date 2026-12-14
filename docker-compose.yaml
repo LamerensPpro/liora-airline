@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD}
       POSTGRES_DB: airline
       BATCH_PASSWORD: ${DBT_BATCH_PASSWORD}
-      HERVE_PASSWORD: ${PG_HERVE_PASSWORD}
+      
       PASCAL_PASSWORD: ${PG_PASCAL_PASSWORD}
       AIRFLOW_DB_PASSWORD: ${PG_AIRFLOW_PASSWORD}
     ports:
@@ -59,7 +59,7 @@ services:
       - "8888:8888"
       - "127.0.0.1:4040:4040"
     environment:
-      JUPYTER_PASSWORD_HERVE: ${JUPYTER_PASSWORD_HERVE}
+      
       JUPYTER_PASSWORD_PASCAL: ${JUPYTER_PASSWORD_PASCAL}
     volumes:
       - /home/airline/workspace/jupyter/notebooks:/home/jovyan/work    # Workspace tored on VM outside repos structure
@@ -105,7 +105,7 @@ services:
         
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: ${AIRFLOW_DB_CONN}
-      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "herve:admin,pascal:admin"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "pascal:admin"
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: "/opt/airflow/passwords.json"
       AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
       AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow_api_server:8080/execution/"
@@ -139,7 +139,7 @@ services:
         
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: ${AIRFLOW_DB_CONN}
-      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "herve:admin,pascal:admin"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "pascal:admin"
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: "/opt/airflow/passwords.json"
       AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
       AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow_api_server:8080/execution/"
@@ -168,7 +168,7 @@ services:
 
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: ${AIRFLOW_DB_CONN}
-      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "herve:admin,pascal:admin"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "pascal:admin"
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: "/opt/airflow/passwords.json"
       AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
       AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow_api_server:8080/execution/"

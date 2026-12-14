@@ -16,13 +16,13 @@ c.JupyterHub.authenticator_class = "pam"
 
 # Seuls ces utilisateurs peuvent se connecter
 c.Authenticator.allowed_users = {
-    "herve_cyr",
+    
     "pascal",
 }
 
 # Administrateur JupyterHub
 c.Authenticator.admin_users = {
-    "herve_cyr",
+    "pascal",
 }
 
 

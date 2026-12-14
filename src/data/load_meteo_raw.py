@@ -7,7 +7,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 PATH_METEO = "gs://liora-airline-project/raw/meteo/"
-ROLES = ["herve", "batch", "airflow"]
+ROLES = ["pascal", "batch", "airflow"]
 
 PG_HOST = os.environ.get("PG_HOST", "database")
 PG_DB = os.environ.get("PG_DB", "airline")

@@ -10,7 +10,7 @@ from pyspark.sql import SparkSession
 
 URL_AIRPORTS = "https://davidmegginson.github.io/ourairports-data/airports.csv"
 BUCKET = "liora-airline-project"
-ROLES = ["herve", "batch", "airflow"]
+ROLES = ["pascal", "batch", "airflow"]
 
 PG_HOST = os.environ.get("PG_HOST", "database")
 PG_DB = os.environ.get("PG_DB", "airline")

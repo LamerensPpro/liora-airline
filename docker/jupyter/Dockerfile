@@ -47,12 +47,10 @@ RUN if getent group project-team > /dev/null; then \
     fi
 
 # Utilisateurs
-RUN useradd -m -s /bin/bash herve_cyr && \
-    useradd -m -s /bin/bash pascal 
+RUN  useradd -m -s /bin/bash pascal 
 
 # Groupe commun
-RUN usermod -aG project-team herve_cyr && \
-    usermod -aG project-team pascal && \
+RUN usermod -aG project-team pascal && \
     usermod -aG project-team ${NB_USER}
 
 # Configuration JupyterHub

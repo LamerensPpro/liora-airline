@@ -12,7 +12,7 @@ from psycopg2 import sql
 
 PARIS = ["LFPG", "LFPO", "LFOB"]
 COLUMNS_DATE = ["dof", "first_seen", "last_seen"]
-ROLES = ["herve", "batch", "airflow"]
+ROLES = ["pascal", "batch", "airflow"]
 
 
 

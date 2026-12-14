@@ -255,7 +255,7 @@ jobs:
           
       - name: Create environment variables
         env:
-          JUPYTER_PASSWORD_HERVE: ${{ secrets.JUPYTER_PASSWORD_HERVE }}
+
           JUPYTER_PASSWORD_PASCAL: ${{ secrets.JUPYTER_PASSWORD_PASCAL }}
           AIRFLOW_DB_CONN: ${{ secrets.AIRFLOW_DB_CONN }}
           AIRFLOW_JWT_SECRET: ${{ secrets.AIRFLOW_JWT_SECRET }}
@@ -265,12 +265,12 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           COOKIE_SECRET: ${{ secrets.COOKIE_SECRET }}
-          PG_HERVE_PASSWORD: ${{ secrets.HERVE_PASSWORD }}
+         
           PG_PASCAL_PASSWORD: ${{ secrets.PASCAL_PASSWORD }}
           PG_AIRFLOW_PASSWORD: ${{ secrets.AIRFLOW_PASSWORD }}
         run: |
           {
-            printf 'JUPYTER_PASSWORD_HERVE=%s\n' "$JUPYTER_PASSWORD_HERVE"
+        
             printf 'JUPYTER_PASSWORD_PASCAL=%s\n' "$JUPYTER_PASSWORD_PASCAL"
             printf 'AIRFLOW_DB_CONN=%s\n' "$AIRFLOW_DB_CONN"
             printf 'AIRFLOW_JWT_SECRET=%s\n' "$AIRFLOW_JWT_SECRET"
@@ -280,7 +280,7 @@ jobs:
             printf 'GOOGLE_CLIENT_ID=%s\n' "$GOOGLE_CLIENT_ID"
             printf 'GOOGLE_CLIENT_SECRET=%s\n' "$GOOGLE_CLIENT_SECRET"
             printf 'COOKIE_SECRET=%s\n' "$COOKIE_SECRET"
-            printf 'PG_HERVE_PASSWORD=%s\n' "$PG_HERVE_PASSWORD"
+            
             printf 'PG_PASCAL_PASSWORD=%s\n' "$PG_PASCAL_PASSWORD"
             printf 'PG_AIRFLOW_PASSWORD=%s\n' "$PG_AIRFLOW_PASSWORD"
           } | ssh "${{ secrets.GCP_VM_USER }}@${{ secrets.GCP_VM_HOST }}" \

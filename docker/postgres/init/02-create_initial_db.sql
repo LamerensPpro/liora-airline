@@ -15,12 +15,12 @@ CREATE SCHEMA IF NOT EXISTS temp;
 -- ============================================================
 -- Droits
 -- ============================================================
-GRANT ALL PRIVILEGES ON DATABASE airline TO batch, herve, pascal,airline_rw;
-GRANT ALL PRIVILEGES ON DATABASE airflow TO herve, pascal;
+GRANT ALL PRIVILEGES ON DATABASE airline TO batch, pascal,airline_rw;
+GRANT ALL PRIVILEGES ON DATABASE airflow TO pascal;
 
 GRANT ALL PRIVILEGES ON SCHEMA raw TO batch;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA raw TO batch, pascal;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA raw TO herve,airline_rw;
+
 
 GRANT USAGE ON SCHEMA raw, silver, gold TO airline_rw;
 GRANT ALL PRIVILEGES ON ALL TABLES    IN SCHEMA raw, silver, gold TO airline_rw;
@@ -34,7 +34,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE batch IN SCHEMA raw, silver, gold, ml, marts, 
 ALTER DEFAULT PRIVILEGES FOR ROLE batch IN SCHEMA raw, silver, gold, ml, marts, temp
   GRANT ALL PRIVILEGES ON SEQUENCES TO airline_rw;
 
-GRANT airline_rw TO airflow, herve, pascal, batch;
+GRANT airline_rw TO airflow, pascal, batch;
 
 
 --
