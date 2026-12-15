@@ -345,7 +345,7 @@ if __name__== "__main__":
                 
             TARGET_TABLE = config.TARGET_TABLES["AIRLABS_SCHEDULES"] #"raw.airlabs_schedules"
             
-            bucket_creds= config.AIRLINEBUCKET_CREDENTIALS
+            
             password = config.AIRLINEDB_PASSWORD
         except Exception as e:
             raise Exception(f"Config error : {e}")
